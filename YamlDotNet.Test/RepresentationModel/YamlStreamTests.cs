@@ -306,6 +306,51 @@ stringWriter.ToString().NormalizeNewLines().TrimNewLines());
             stream.Load(new StringReader(untrustedYaml));
         }
 
+        [Fact]
+        public void EqualityOnCyclicDocumentsTerminatesAndPreservesSemantics()
+        {
+            // Loading documents with self-referencing anchors produces cyclic node graphs.
+            // Comparing them must terminate (instead of overflowing the stack) while still
+            // detecting differences that lie outside the cycle.
+            const string cyclic = """
+                  ? &a [*a]
+                  : value
+                  """;
+
+            var first = new YamlStream();
+            first.Load(new StringReader(cyclic));
+
+            var second = new YamlStream();
+            second.Load(new StringReader(cyclic));
+
+            var differing = new YamlStream();
+            differing.Load(new StringReader("""
+                  ? &a [*a]
+                  : other
+                  """));
+
+            first.Documents[0].RootNode.Equals(second.Documents[0].RootNode).Should().BeTrue();
+            first.Documents[0].RootNode.Equals(first.Documents[0].RootNode).Should().BeTrue();
+            first.Documents[0].RootNode.Equals(differing.Documents[0].RootNode).Should().BeFalse("the values differ outside the cycle");
+        }
+
+        [Fact]
+        public void EqualityOnAcyclicDocumentsRemainsStructural()
+        {
+            // Regression guard: the cycle-guarded comparison must not alter ordinary semantics.
+            var first = new YamlStream();
+            first.Load(new StringReader("- 1\n- [2, 3]\n- {k: v}\n"));
+
+            var same = new YamlStream();
+            same.Load(new StringReader("- 1\n- [2, 3]\n- {k: v}\n"));
+
+            var different = new YamlStream();
+            different.Load(new StringReader("- 1\n- [2, 4]\n- {k: v}\n"));
+
+            first.Documents[0].RootNode.Equals(same.Documents[0].RootNode).Should().BeTrue();
+            first.Documents[0].RootNode.Equals(different.Documents[0].RootNode).Should().BeFalse();
+        }
+
         private void RoundtripTest(string yamlFileName)
         {
             var original = new YamlStream();

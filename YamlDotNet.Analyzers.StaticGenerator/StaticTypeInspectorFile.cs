@@ -200,14 +200,15 @@ namespace YamlDotNet.Analyzers.StaticGenerator
         private void WritePropertyDescriptor(string name, ITypeSymbol type, bool isReadonly, ImmutableArray<AttributeData> attributes, bool isRequired, char finalChar)
         {
             var allowNulls = type.NullableAnnotation.HasFlag(NullableAnnotation.Annotated) && context.Compilation.Options.NullableContextOptions.AnnotationsEnabled();
-            AttributeData? yamlConverterAttribute = null;
+            ITypeSymbol? converterType = null;
             Write($"new StaticPropertyDescriptor(_typeResolver, accessor, \"{name}\", {(!isReadonly).ToString().ToLower()}, typeof({type.GetFullName().Replace("?", string.Empty)}), new Attribute[] {{");
             foreach (var attribute in attributes)
             {
                 switch (attribute.AttributeClass?.ToDisplayString())
                 {
-                    case "YamlDotNet.Serialization.YamlConverterAttribute()":
-                        yamlConverterAttribute = attribute;
+                    case "YamlDotNet.Serialization.YamlConverterAttribute":
+                        converterType = (ITypeSymbol)attribute.ConstructorArguments[0].Value!;
+                        Write($"new YamlDotNet.Serialization.YamlConverterAttribute(typeof({converterType.GetFullName().Replace("?", string.Empty)})),");
                         break;
                     case "YamlDotNet.Serialization.YamlIgnore":
                         Write("new YamlDotNet.Serialization.YamlIgnoreAttribute(),");
@@ -248,17 +249,15 @@ namespace YamlDotNet.Analyzers.StaticGenerator
                 }
             }
             Write($"}}, {allowNulls.ToString().ToLower()}, {isRequired.ToString().ToLower()}, ", false);
-            if (yamlConverterAttribute == null)
+            if (converterType == null)
             {
                 Write("null", false);
             }
             else
             {
-                var argument = yamlConverterAttribute.ConstructorArguments[0];
-                var converterType = (Type)argument.Value!;
-                Write($"typeof({converterType.FullName})", false);
+                Write($"typeof({converterType.GetFullName().Replace("?", string.Empty)})", false);
             }
-            Write($"){finalChar}"); //TODO: replace null with the class for the typeconverter.
+            Write($"){finalChar}");
         }
     }
 }

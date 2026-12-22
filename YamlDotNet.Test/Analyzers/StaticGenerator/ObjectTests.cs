@@ -193,6 +193,30 @@ SomeDictionary:
 
 #if NET8_0_OR_GREATER
         [Fact]
+        public void InitOnlyPropertiesAreReadableButNotWritable()
+        {
+            var context = new StaticContext();
+            var inspector = context.GetTypeInspector();
+            var property = inspector.GetProperty(typeof(InitOnlyClass), null, "Value", false, false);
+            Assert.False(property.CanWrite);
+            Assert.False(inspector.GetProperty(typeof(InitOnlyClass), null, "value", false, true).CanWrite);
+            Assert.False(System.Linq.Enumerable.Single(inspector.GetProperties(typeof(InitOnlyClass), null), p => p.Name == "Value").CanWrite);
+            Assert.True(inspector.GetProperty(typeof(InitOnlyClass), null, "Writable", false, false).CanWrite);
+            Assert.False(inspector.GetProperty(typeof(InitOnlyStruct), null, "Value", false, false).CanWrite);
+            Assert.False(inspector.GetProperty(typeof(RequiredInitOnlyClass), null, "Value", false, false).CanWrite);
+
+            var serializer = new StaticSerializerBuilder(context).Build();
+            Assert.Contains("Value: initial", serializer.Serialize(new InitOnlyClass()));
+            Assert.Equal("Value: initial", serializer.Serialize(new InitOnlyStruct { Value = "initial" }).TrimNewLines());
+            Assert.Equal("Value: initial", serializer.Serialize(new RequiredInitOnlyClass { Value = "initial" }).TrimNewLines());
+
+            var actual = new StaticDeserializerBuilder(context).Build().Deserialize<InitOnlyClass>("Writable: changed");
+            Assert.Equal("initial", actual.Value);
+            Assert.Equal("changed", actual.Writable);
+            Assert.Throws<YamlException>(() => new StaticDeserializerBuilder(context).Build().Deserialize<InitOnlyClass>("Value: changed"));
+        }
+
+        [Fact]
         public void RequiredMembersWork()
         {
             var deserializer = new StaticDeserializerBuilder(new StaticContext()).Build();
@@ -208,6 +232,38 @@ Value: 42
             Assert.Equal(yaml.NormalizeNewLines().TrimNewLines(), actualYaml.NormalizeNewLines().TrimNewLines());
         }
 #endif
+        [Fact]
+        public void ClosedNestedGenericTypesRoundTrip()
+        {
+            var model = new GenericHolder<GenericOuter<string>.Middle<int>.Inner<long>>
+            {
+                Value = new GenericOuter<string>.Middle<int>.Inner<long>
+                {
+                    OuterValue = "outer",
+                    MiddleValue = 42,
+                    InnerValue = 123
+                }
+            };
+            var context = new StaticContext();
+            var yaml = new StaticSerializerBuilder(context).Build().Serialize(model);
+            var actual = new StaticDeserializerBuilder(context).Build()
+                .Deserialize<GenericHolder<GenericOuter<string>.Middle<int>.Inner<long>>>(yaml);
+
+            Assert.Equal("outer", actual.Value.OuterValue);
+            Assert.Equal(42, actual.Value.MiddleValue);
+            Assert.Equal(123, actual.Value.InnerValue);
+        }
+
+        [Fact]
+        public void GenericArrayTypeArgumentsRetainTheirRank()
+        {
+            var context = new StaticContext();
+            var value = new GenericEmpty<int[,]> { Name = "array" };
+            var yaml = new StaticSerializerBuilder(context).Build().Serialize(value);
+            var actual = new StaticDeserializerBuilder(context).Build().Deserialize<GenericEmpty<int[,]>>(yaml);
+
+            Assert.Equal("array", actual.Name);
+        }
 
 #if NET6_0_OR_GREATER
         [Fact]
@@ -553,10 +609,51 @@ prop2:
 
 #if NET8_0_OR_GREATER
     [YamlSerializable]
+    public class InitOnlyClass
+    {
+        public string Value { get; init; } = "initial";
+        public string Writable { get; set; }
+    }
+
+    [YamlSerializable]
+    public struct InitOnlyStruct
+    {
+        public string Value { get; init; }
+    }
+
+    [YamlSerializable]
+    public class RequiredInitOnlyClass
+    {
+        public required string Value { get; init; }
+    }
+
+    [YamlSerializable]
     public class RequiredMemberClass
     {
         public required string Name { get; set; }
         public required int Value { get; set; }
     }
 #endif
+    public class GenericOuter<TOuter>
+    {
+        public class Middle<TMiddle>
+        {
+            public class Inner<TInner>
+            {
+                public TOuter OuterValue { get; set; }
+                public TMiddle MiddleValue { get; set; }
+                public TInner InnerValue { get; set; }
+            }
+        }
+    }
+
+    public class GenericHolder<T>
+    {
+        public T Value { get; set; }
+    }
+
+    public class GenericEmpty<T>
+    {
+        public string Name { get; set; }
+    }
 }

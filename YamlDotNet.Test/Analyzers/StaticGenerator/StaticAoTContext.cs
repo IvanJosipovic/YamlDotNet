@@ -24,6 +24,9 @@ using YamlDotNet.Serialization;
 namespace YamlDotNet.Test.Analyzers.StaticGenerator
 {
     [YamlStaticContext]
+    [YamlSerializable(typeof(GenericOuter<string>.Middle<int>.Inner<long>))]
+    [YamlSerializable(typeof(GenericHolder<GenericOuter<string>.Middle<int>.Inner<long>>))]
+    [YamlSerializable(typeof(GenericEmpty<int[,]>))]
     public partial class StaticContext : YamlDotNet.Serialization.StaticContext
     {
     }
